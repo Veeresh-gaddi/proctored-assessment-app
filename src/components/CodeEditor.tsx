@@ -10,12 +10,7 @@ interface CodeEditorProps {
   onPasteCaptureInfo: (info: { length: number; blocked: boolean }) => void;
 }
 
-export function CodeEditor({
-  value,
-  readOnly,
-  onChange,
-  onPasteCaptureInfo,
-}: CodeEditorProps) {
+export function CodeEditor({ value, readOnly, onChange, onPasteCaptureInfo }: CodeEditorProps) {
   function handleKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
     if (readOnly) return;
     if (e.key === 'Tab') {

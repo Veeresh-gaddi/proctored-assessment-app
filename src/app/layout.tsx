@@ -3,7 +3,8 @@ import './globals.css';
 
 export const metadata: Metadata = {
   title: 'Proctored Technical Assessment',
-  description: 'Timed technical assessment platform with integrity telemetry and reviewer dashboard',
+  description:
+    'Timed technical assessment platform with integrity telemetry and reviewer dashboard',
 };
 
 export default function RootLayout({

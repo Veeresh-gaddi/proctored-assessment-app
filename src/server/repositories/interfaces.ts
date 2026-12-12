@@ -19,8 +19,7 @@ export interface SubmitSessionInput {
 }
 
 export type SubmitSessionResult =
-  | { won: true; session: SessionRecord }
-  | { won: false; existing: SessionRecord | null };
+  { won: true; session: SessionRecord } | { won: false; existing: SessionRecord | null };
 
 export interface CreateEventInput {
   id: string;

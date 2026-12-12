@@ -13,11 +13,7 @@ import { normalizeEvent, safeParseEvent } from '@/core/events';
 import { aggregateFlags } from '@/core/flags';
 import { computeDeadline, isLate, resolveStatus } from '@/core/timer';
 import type { FlagSummary, SafeParsedEvent, SessionRecord, SessionStatus } from '@/core/types';
-import {
-  authenticateCandidate,
-  extractBearerToken,
-  generateSessionToken,
-} from './auth';
+import { authenticateCandidate, extractBearerToken, generateSessionToken } from './auth';
 import type { Repositories } from './repositories/interfaces';
 import type { SlidingWindowRateLimiter } from './rateLimit';
 
@@ -203,10 +199,7 @@ export class AssessmentService {
     };
   }
 
-  getSessionState(
-    headers: Headers,
-    targetSessionId?: string,
-  ): ServiceResult<SessionStateResponse> {
+  getSessionState(headers: Headers, targetSessionId?: string): ServiceResult<SessionStateResponse> {
     const auth = authenticateCandidate(headers, this.repos.sessions, targetSessionId);
     if (!auth.ok) {
       return { ok: false, status: auth.status, code: auth.code, message: auth.message };
@@ -246,11 +239,7 @@ export class AssessmentService {
       };
     }
 
-    const auth = authenticateCandidate(
-      headers,
-      this.repos.sessions,
-      parsedBody.data.sessionId,
-    );
+    const auth = authenticateCandidate(headers, this.repos.sessions, parsedBody.data.sessionId);
     if (!auth.ok) {
       return { ok: false, status: auth.status, code: auth.code, message: auth.message };
     }
@@ -339,11 +328,7 @@ export class AssessmentService {
       };
     }
 
-    const auth = authenticateCandidate(
-      headers,
-      this.repos.sessions,
-      parsedBody.data.sessionId,
-    );
+    const auth = authenticateCandidate(headers, this.repos.sessions, parsedBody.data.sessionId);
     if (!auth.ok) {
       return { ok: false, status: auth.status, code: auth.code, message: auth.message };
     }
@@ -400,7 +385,9 @@ export class AssessmentService {
       eventsBySession.set(evt.sessionId, list);
     }
 
-    return sessions.map((session) => this.toReviewerSummary(session, eventsBySession.get(session.id) ?? [], now));
+    return sessions.map((session) =>
+      this.toReviewerSummary(session, eventsBySession.get(session.id) ?? [], now),
+    );
   }
 
   private toReviewerSummary(

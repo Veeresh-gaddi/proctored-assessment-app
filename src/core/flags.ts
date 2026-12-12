@@ -24,7 +24,9 @@ export function aggregateFlags(
 
   for (const item of events) {
     const parsed: SafeParsedEvent =
-      'ok' in item && typeof item.ok === 'boolean' ? (item as SafeParsedEvent) : safeParseEvent(item);
+      'ok' in item && typeof item.ok === 'boolean'
+        ? (item as SafeParsedEvent)
+        : safeParseEvent(item);
 
     if (!parsed.ok) {
       continue;

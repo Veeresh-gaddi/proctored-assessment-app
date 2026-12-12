@@ -1,7 +1,4 @@
-import {
-  EVENT_RATE_LIMIT_MAX_REQUESTS,
-  EVENT_RATE_LIMIT_WINDOW_MS,
-} from '@/core/config';
+import { EVENT_RATE_LIMIT_MAX_REQUESTS, EVENT_RATE_LIMIT_WINDOW_MS } from '@/core/config';
 
 const GLOBAL_LIMITER_KEY = '__proctoredAssessmentRateLimiter__';
 

@@ -3,11 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { MAX_EMAIL_LENGTH, MAX_NAME_LENGTH } from '@/core/config';
-import {
-  clearSessionCredentials,
-  loadSessionCredentials,
-  saveSessionCredentials,
-} from './storage';
+import { clearSessionCredentials, loadSessionCredentials, saveSessionCredentials } from './storage';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 

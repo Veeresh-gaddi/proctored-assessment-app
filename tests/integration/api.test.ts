@@ -137,7 +137,11 @@ describe('API integration tests (InMemory repository)', () => {
             { type: 'integrity_blur', clientTs: Date.now() + 400, payload: {} },
             { type: 'integrity_blur', clientTs: Date.now() + 500, payload: {} },
             { type: 'clipboard_paste', clientTs: Date.now() + 600, payload: { length: 150 } },
-            { type: 'snapshot', clientTs: Date.now() + 700, payload: { mode: 'canvas', hash: 'h1' } },
+            {
+              type: 'snapshot',
+              clientTs: Date.now() + 700,
+              payload: { mode: 'canvas', hash: 'h1' },
+            },
             { type: 'unknown_event', clientTs: Date.now() + 800, payload: {} },
           ],
         },

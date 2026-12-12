@@ -30,11 +30,7 @@ export function remainingMs(deadline: number, now: number): number {
 /**
  * Determines whether a submission at `now` is strictly beyond `deadline + graceMs`.
  */
-export function isLate(
-  deadline: number,
-  now: number,
-  graceMs: number = SUBMIT_GRACE_MS,
-): boolean {
+export function isLate(deadline: number, now: number, graceMs: number = SUBMIT_GRACE_MS): boolean {
   if (!Number.isFinite(deadline) || !Number.isFinite(now)) {
     return true;
   }

@@ -140,17 +140,14 @@ export function ReviewerSessionDetail({ sessionId }: { sessionId: string }) {
 
     setScoreSaving(true);
     try {
-      const res = await fetch(
-        `/api/reviewer/sessions/${encodeURIComponent(sessionId)}/score`,
-        {
-          method: 'PATCH',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-reviewer-key': reviewerKey,
-          },
-          body: JSON.stringify({ score: parsedScore }),
+      const res = await fetch(`/api/reviewer/sessions/${encodeURIComponent(sessionId)}/score`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-reviewer-key': reviewerKey,
         },
-      );
+        body: JSON.stringify({ score: parsedScore }),
+      });
       if (!res.ok) {
         setScoreMessage('Failed to save score.');
       } else {
@@ -373,9 +370,7 @@ export function ReviewerSessionDetail({ sessionId }: { sessionId: string }) {
                       className={`timeline-item ${style.className}`}
                       data-testid="unreadable-event-row"
                     >
-                      <div style={{ fontWeight: 600 }}>
-                        {style.icon} Unreadable event
-                      </div>
+                      <div style={{ fontWeight: 600 }}>{style.icon} Unreadable event</div>
                       <div className="muted" style={{ fontSize: '0.82rem', marginTop: '0.25rem' }}>
                         {evt.error} · Type: {evt.rawType} · Server:{' '}
                         {evt.serverTs ? new Date(evt.serverTs).toLocaleTimeString() : 'unknown'}
@@ -385,9 +380,7 @@ export function ReviewerSessionDetail({ sessionId }: { sessionId: string }) {
                 }
 
                 const pastePayload =
-                  evt.type === 'clipboard_paste'
-                    ? (evt.payload as ClipboardPastePayload)
-                    : null;
+                  evt.type === 'clipboard_paste' ? (evt.payload as ClipboardPastePayload) : null;
                 const snapshotPayload =
                   evt.type === 'snapshot' ? (evt.payload as SnapshotPayload) : null;
 

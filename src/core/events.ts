@@ -100,7 +100,9 @@ function validatePayloadForType(
     const firstIssue = parsed.error.issues[0];
     return {
       ok: false,
-      reason: firstIssue ? `${firstIssue.path.join('.') || 'payload'}: ${firstIssue.message}` : 'Invalid payload',
+      reason: firstIssue
+        ? `${firstIssue.path.join('.') || 'payload'}: ${firstIssue.message}`
+        : 'Invalid payload',
     };
   }
 
@@ -170,7 +172,11 @@ export function safeParseEvent(input: {
     };
   }
 
-  if (typeof input.clientTs !== 'number' || !Number.isFinite(input.clientTs) || input.clientTs < 0) {
+  if (
+    typeof input.clientTs !== 'number' ||
+    !Number.isFinite(input.clientTs) ||
+    input.clientTs < 0
+  ) {
     return {
       ok: false,
       id,
@@ -232,7 +238,12 @@ export function pairBlurFocus(
   const relevant = rawEvents
     .map((event, index) => ({ event, index }))
     .filter(
-      (item): item is { event: { type: 'integrity_blur' | 'integrity_focus'; clientTs: number }; index: number } =>
+      (
+        item,
+      ): item is {
+        event: { type: 'integrity_blur' | 'integrity_focus'; clientTs: number };
+        index: number;
+      } =>
         (item.event.type === 'integrity_blur' || item.event.type === 'integrity_focus') &&
         Number.isFinite(item.event.clientTs) &&
         item.event.clientTs >= 0,

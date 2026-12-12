@@ -134,15 +134,13 @@ export class SqliteSessionRepository implements SessionRepository {
 
   findById(id: string): SessionRecord | null {
     const row = this.db.prepare('SELECT * FROM sessions WHERE id = ?').get(id) as
-      | SessionRow
-      | undefined;
+      SessionRow | undefined;
     return row ? mapSessionRow(row) : null;
   }
 
   findByToken(token: string): SessionRecord | null {
     const row = this.db.prepare('SELECT * FROM sessions WHERE token = ?').get(token) as
-      | SessionRow
-      | undefined;
+      SessionRow | undefined;
     return row ? mapSessionRow(row) : null;
   }
 
@@ -201,9 +199,7 @@ export class SqliteEventRepository implements EventRepository {
 
   listBySessionId(sessionId: string): EventRecord[] {
     const rows = this.db
-      .prepare(
-        'SELECT * FROM events WHERE session_id = ? ORDER BY server_ts ASC, client_ts ASC',
-      )
+      .prepare('SELECT * FROM events WHERE session_id = ? ORDER BY server_ts ASC, client_ts ASC')
       .all(sessionId) as EventRow[];
     return rows.map(mapEventRow);
   }

@@ -4,11 +4,7 @@
 
 export type SessionStatus = 'in_progress' | 'submitted' | 'expired';
 
-export type EventType =
-  | 'integrity_blur'
-  | 'integrity_focus'
-  | 'clipboard_paste'
-  | 'snapshot';
+export type EventType = 'integrity_blur' | 'integrity_focus' | 'clipboard_paste' | 'snapshot';
 
 export interface SessionRecord {
   id: string;
@@ -57,10 +53,7 @@ export interface SnapshotPayload {
   height?: number;
 }
 
-export type EventPayload =
-  | IntegrityFocusPayload
-  | ClipboardPastePayload
-  | SnapshotPayload;
+export type EventPayload = IntegrityFocusPayload | ClipboardPastePayload | SnapshotPayload;
 
 export interface NormalizedClientEvent {
   type: EventType;

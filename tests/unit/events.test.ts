@@ -41,9 +41,9 @@ describe('core/events', () => {
 
   it('rejects unknown types, negative length, missing fields, and oversized payloads', () => {
     expect(normalizeEvent({ type: 'mouse_move', clientTs: 1000, payload: {} }).ok).toBe(false);
-    expect(normalizeEvent({ type: 'clipboard_paste', clientTs: 1000, payload: { length: -5 } }).ok).toBe(
-      false,
-    );
+    expect(
+      normalizeEvent({ type: 'clipboard_paste', clientTs: 1000, payload: { length: -5 } }).ok,
+    ).toBe(false);
     expect(normalizeEvent({ type: 'clipboard_paste', payload: { length: 10 } }).ok).toBe(false);
     expect(normalizeEvent({ type: 'snapshot', clientTs: 1000, payload: {} }).ok).toBe(false);
 
