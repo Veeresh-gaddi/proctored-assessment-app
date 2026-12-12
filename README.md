@@ -68,6 +68,7 @@ flowchart LR
 | :--- | :--- | :--- | :--- |
 | `REVIEWER_KEY` | Yes (for `/reviewer` & `/api/reviewer/*`) | — | Shared secret checked via constant-time comparison against `x-reviewer-key`. |
 | `DATABASE_PATH` | No | `./data/assessment.db` | Path to SQLite DB file, `:memory:`, or `memory` to force the in-memory repository. |
+| `TEST_SNAPSHOT_INTERVAL_MS` | No (test-only) | `30000` | Optional override (minimum `200` ms) used by Playwright E2E to shorten the snapshot interval without modifying production defaults. |
 
 3. Install dependencies and Playwright Chromium:
 
@@ -125,6 +126,10 @@ All endpoints validate JSON payloads with Zod and return `{ "error": { "code": "
 2. **Lazy Expiry (No Cron)**: Database rows remain `in_progress` until submitted. Reads (`GET /api/sessions/state`, `POST /api/sessions/events`, reviewer queries) compute effective status via `core/timer.ts` `resolveStatus(session, now)` (`now > deadlineAt + grace` → `expired`), avoiding background schedulers and allowing late network-recovery submissions to succeed atomically.
 3. **In-Memory vs SQLite Behind Repositories**: `SessionRepository` and `EventRepository` decouple service logic from storage. Production uses `better-sqlite3` (with WAL mode and atomic SQL `WHERE status = 'in_progress'` updates); tests use `InMemory` repositories for millisecond deterministic runs, and `getRepositories()` falls back automatically to a `globalThis` `InMemory` singleton if native SQLite fails to load.
 4. **Scoring Approach**: Automated test execution of arbitrary untrusted candidate JavaScript in the server process is intentionally out of scope for security; instead, reviewers inspect the syntax-highlighted solution and record a `0–100` score via `PATCH /api/reviewer/sessions/:id/score`.
+5. **Optional Camera Permission, Fallback & Privacy**:
+   - **Optional & Non-Blocking (Camera Only)**: Candidates may optionally click **Enable camera** inside `/assessment` (`CameraPermission`), which calls `navigator.mediaDevices.getUserMedia({ video: true })` (no microphone or audio capture). The assessment timer starts strictly on `/api/sessions/start` confirmation and never waits on camera permission.
+   - **Graceful Fallback**: Before enabling, on denial (`NotAllowedError`), missing/busy hardware (`NotFoundError`, `NotReadableError`), missing `navigator.mediaDevices`, or unexpected track termination, pure decision helpers in `src/core/camera.ts` fall back seamlessly to synthetic timestamped canvas snapshots (`mode: "canvas"`) and update the status line (`Camera: not enabled...` / `Camera: active` / `Camera: blocked or unavailable...`). All camera tracks are stopped automatically on submit, expiry, and unmount.
+   - **Privacy**: Snapshots are drawn onto a `160x90` canvas every 30 seconds (`snapshot` event type) and only metadata (`ts`, `mode`, `width`, `height`), a short hash, and a tiny JPEG thumbnail (`<= 12 KB`) are stored — never full-resolution images or video streams.
 
 ---
 

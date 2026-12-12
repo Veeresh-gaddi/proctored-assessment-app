@@ -3,6 +3,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
+  classifyCameraError,
+  resolveSnapshotMode,
+  resolveStateOnTrackEnded,
+  type CameraPermissionState,
+} from '@/core/camera';
+import {
   ASSESSMENT_QUESTION,
   AUTOSAVE_INTERVAL_MS,
   EVENT_FLUSH_INTERVAL_MS,
@@ -10,6 +16,7 @@ import {
   SNAPSHOT_INTERVAL_MS,
 } from '@/core/config';
 import type { NormalizedClientEvent, SessionStatus } from '@/core/types';
+import { CameraPermission } from './CameraPermission';
 import { CodeEditor } from './CodeEditor';
 import { CountdownTimer } from './CountdownTimer';
 import {
@@ -46,7 +53,13 @@ function computeSimpleHash(input: string): string {
   return (hash >>> 0).toString(16).padStart(8, '0');
 }
 
-export function AssessmentWorkspace() {
+interface AssessmentWorkspaceProps {
+  snapshotIntervalMs?: number;
+}
+
+export function AssessmentWorkspace({
+  snapshotIntervalMs = SNAPSHOT_INTERVAL_MS,
+}: AssessmentWorkspaceProps) {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [session, setSession] = useState<LoadedSessionState | null>(null);
@@ -55,7 +68,7 @@ export function AssessmentWorkspace() {
   const [isEditorLocked, setIsEditorLocked] = useState(false);
   const [networkRetryBanner, setNetworkRetryBanner] = useState<string | null>(null);
   const [submitNotice, setSubmitNotice] = useState<string | null>(null);
-  const [cameraMode, setCameraMode] = useState<'webcam' | 'canvas'>('canvas');
+  const [cameraState, setCameraState] = useState<CameraPermissionState>('idle');
   const [lastSavedAt, setLastSavedAt] = useState<number | null>(null);
 
   const queueRef = useRef<NormalizedClientEvent[]>([]);
@@ -63,6 +76,9 @@ export function AssessmentWorkspace() {
   const isBlurredRef = useRef(false);
   const lastTelemetryTsRef = useRef(0);
   const sessionRef = useRef<LoadedSessionState | null>(null);
+  const cameraStateRef = useRef<CameraPermissionState>('idle');
+  const intentionalStopRef = useRef(false);
+  const unmountedRef = useRef(false);
   const codeRef = useRef(code);
   const retryTimerRef = useRef<number | null>(null);
   const retryAttemptRef = useRef(0);
@@ -78,17 +94,78 @@ export function AssessmentWorkspace() {
   }, [session]);
 
   useEffect(() => {
+    cameraStateRef.current = cameraState;
+  }, [cameraState]);
+
+  useEffect(() => {
     codeRef.current = code;
   }, [code]);
 
   const stopMediaStream = useCallback(() => {
+    intentionalStopRef.current = true;
     if (streamRef.current) {
       for (const track of streamRef.current.getTracks()) {
         track.stop();
       }
       streamRef.current = null;
     }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
+    intentionalStopRef.current = false;
   }, []);
+
+  const handleEnableCamera = useCallback(async () => {
+    if (
+      typeof navigator === 'undefined' ||
+      !navigator.mediaDevices ||
+      typeof navigator.mediaDevices.getUserMedia !== 'function'
+    ) {
+      setCameraState('unavailable');
+      return;
+    }
+
+    setCameraState('requesting');
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+      const currentSession = sessionRef.current;
+      if (
+        unmountedRef.current ||
+        isSubmittedRef.current ||
+        !currentSession ||
+        currentSession.status !== 'in_progress'
+      ) {
+        for (const track of stream.getTracks()) {
+          track.stop();
+        }
+        return;
+      }
+
+      stopMediaStream();
+      streamRef.current = stream;
+
+      for (const track of stream.getVideoTracks()) {
+        track.addEventListener('ended', () => {
+          if (intentionalStopRef.current || unmountedRef.current) return;
+          stopMediaStream();
+          setCameraState((prev) => resolveStateOnTrackEnded(prev));
+        });
+      }
+
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream;
+        await videoRef.current.play().catch(() => undefined);
+      }
+
+      setCameraState('active');
+    } catch (err) {
+      classifyCameraError(err);
+      stopMediaStream();
+      if (!unmountedRef.current) {
+        setCameraState('unavailable');
+      }
+    }
+  }, [stopMediaStream]);
 
   const enqueueEvent = useCallback((event: NormalizedClientEvent) => {
     const activeSession = sessionRef.current;
@@ -342,9 +419,11 @@ export function AssessmentWorkspace() {
     return () => window.removeEventListener('online', handleOnline);
   }, [flushEvents, performSubmit]);
 
-  // Cleanup retry timer on unmount
+  // Cleanup retry timer and camera tracks on unmount
   useEffect(() => {
+    unmountedRef.current = false;
     return () => {
+      unmountedRef.current = true;
       if (retryTimerRef.current !== null) {
         window.clearTimeout(retryTimerRef.current);
       }
@@ -405,29 +484,8 @@ export function AssessmentWorkspace() {
     window.addEventListener('blur', onWindowBlur);
     window.addEventListener('focus', onWindowFocus);
 
-    // Optional webcam permission; graceful fallback to synthetic canvas timestamp
-    if (typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
-      navigator.mediaDevices
-        .getUserMedia({ video: { width: 160, height: 90 }, audio: false })
-        .then((stream) => {
-          if (isSubmittedRef.current) {
-            for (const t of stream.getTracks()) t.stop();
-            return;
-          }
-          streamRef.current = stream;
-          if (videoRef.current) {
-            videoRef.current.srcObject = stream;
-            void videoRef.current.play().catch(() => undefined);
-          }
-          setCameraMode('webcam');
-        })
-        .catch(() => {
-          setCameraMode('canvas');
-        });
-    }
-
     const captureSnapshot = () => {
-      if (isSubmittedRef.current) return;
+      if (isSubmittedRef.current || sessionRef.current?.status !== 'in_progress') return;
       try {
         const canvas = document.createElement('canvas');
         canvas.width = 160;
@@ -436,11 +494,19 @@ export function AssessmentWorkspace() {
         const ts = Math.max(Date.now(), lastTelemetryTsRef.current + 1);
         lastTelemetryTsRef.current = ts;
 
-        let mode: 'webcam' | 'canvas' = 'canvas';
+        const hasLiveVideoTrack = Boolean(
+          streamRef.current?.getVideoTracks().some((track) => track.readyState === 'live'),
+        );
+        const videoReady = Boolean(videoRef.current && videoRef.current.readyState >= 2);
+        const mode = resolveSnapshotMode({
+          permissionState: cameraStateRef.current,
+          hasLiveVideoTrack,
+          videoReady,
+        });
+
         if (ctx) {
-          if (videoRef.current && streamRef.current && videoRef.current.readyState >= 2) {
+          if (mode === 'webcam' && videoRef.current) {
             ctx.drawImage(videoRef.current, 0, 0, canvas.width, canvas.height);
-            mode = 'webcam';
           } else {
             ctx.fillStyle = '#0f172a';
             ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -474,7 +540,7 @@ export function AssessmentWorkspace() {
       }
     };
 
-    const snapshotTimer = window.setInterval(captureSnapshot, SNAPSHOT_INTERVAL_MS);
+    const snapshotTimer = window.setInterval(captureSnapshot, snapshotIntervalMs);
     const flushTimer = window.setInterval(() => {
       void flushEvents(false);
     }, EVENT_FLUSH_INTERVAL_MS);
@@ -496,7 +562,7 @@ export function AssessmentWorkspace() {
       window.removeEventListener('pagehide', handlePageHide);
       window.removeEventListener('beforeunload', handlePageHide);
     };
-  }, [session, enqueueEvent, flushEvents]);
+  }, [session, enqueueEvent, flushEvents, snapshotIntervalMs]);
 
   const handlePasteCapture = useCallback(
     (info: { length: number; blocked: boolean }) => {
@@ -528,8 +594,9 @@ export function AssessmentWorkspace() {
       return;
     }
     setIsEditorLocked(true);
+    stopMediaStream();
     void performSubmit(codeRef.current);
-  }, [performSubmit]);
+  }, [performSubmit, stopMediaStream]);
 
   if (loading) {
     return (
@@ -557,7 +624,19 @@ export function AssessmentWorkspace() {
 
   return (
     <div className="page-shell">
-      <video ref={videoRef} muted playsInline style={{ display: 'none' }} aria-hidden="true" />
+      <video
+        ref={videoRef}
+        muted
+        playsInline
+        style={{
+          position: 'fixed',
+          width: '1px',
+          height: '1px',
+          opacity: 0,
+          pointerEvents: 'none',
+        }}
+        aria-hidden="true"
+      />
 
       <header className="assessment-header">
         <div className="brand">
@@ -572,7 +651,7 @@ export function AssessmentWorkspace() {
             <>
               <span className="monitoring-pill" data-testid="monitoring-indicator">
                 <span className="pulse-dot" aria-hidden="true" />
-                Monitoring active ({cameraMode === 'webcam' ? 'webcam' : 'canvas'})
+                Monitoring active ({cameraState === 'active' ? 'camera active' : 'placeholder'})
               </span>
               <CountdownTimer
                 deadlineAt={session.deadlineAt}
@@ -588,6 +667,14 @@ export function AssessmentWorkspace() {
           )}
         </div>
       </header>
+
+      {session.status === 'in_progress' && (
+        <CameraPermission
+          state={cameraState}
+          disabled={isSubmitting || isEditorLocked}
+          onEnableClick={() => void handleEnableCamera()}
+        />
+      )}
 
       {networkRetryBanner && (
         <div className="container" style={{ paddingBottom: 0 }}>

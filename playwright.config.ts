@@ -7,7 +7,7 @@ export default defineConfig({
   workers: 1,
   reporter: 'list',
   use: {
-    baseURL: 'http://127.0.0.1:3000',
+    baseURL: 'http://127.0.0.1:3005',
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
   },
@@ -18,13 +18,14 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: 'npm run dev -- --port 3000 --hostname 127.0.0.1',
-    url: 'http://127.0.0.1:3000',
-    reuseExistingServer: !process.env.CI,
+    command: 'npx next dev --port 3005 --hostname 127.0.0.1',
+    url: 'http://127.0.0.1:3005',
+    reuseExistingServer: false,
     timeout: 120_000,
     env: {
       REVIEWER_KEY: process.env.REVIEWER_KEY ?? 'dev-reviewer-key-change-me',
       DATABASE_PATH: process.env.DATABASE_PATH ?? ':memory:',
+      NEXT_PUBLIC_SNAPSHOT_INTERVAL_MS: process.env.NEXT_PUBLIC_SNAPSHOT_INTERVAL_MS ?? '600',
     },
   },
 });
