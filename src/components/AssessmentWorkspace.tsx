@@ -102,24 +102,30 @@ export function AssessmentWorkspace() {
     if (isFlushingRef.current || queueRef.current.length === 0) return;
 
     isFlushingRef.current = true;
-    const batch = queueRef.current.slice(0, MAX_EVENT_BATCH);
     try {
-      const response = await fetch('/api/sessions/events', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${activeSession.token}`,
-        },
-        body: JSON.stringify({ events: batch }),
-        keepalive,
-      });
+      while (queueRef.current.length > 0 && !isSubmittedRef.current) {
+        const batch = queueRef.current.slice(0, MAX_EVENT_BATCH);
+        const response = await fetch('/api/sessions/events', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${activeSession.token}`,
+          },
+          body: JSON.stringify({ events: batch }),
+          keepalive,
+        });
 
-      if (response.ok) {
-        queueRef.current = queueRef.current.slice(batch.length);
-        saveQueuedEvents(activeSession.sessionId, queueRef.current);
-      } else if (response.status === 401 || response.status === 403 || response.status === 409) {
-        queueRef.current = [];
-        saveQueuedEvents(activeSession.sessionId, []);
+        if (response.ok) {
+          queueRef.current = queueRef.current.slice(batch.length);
+          saveQueuedEvents(activeSession.sessionId, queueRef.current);
+          if (keepalive) break;
+        } else if (response.status === 401 || response.status === 403 || response.status === 409) {
+          queueRef.current = [];
+          saveQueuedEvents(activeSession.sessionId, []);
+          break;
+        } else {
+          break;
+        }
       }
     } catch {
       // Network unavailable; keep events queued for retry
@@ -129,7 +135,7 @@ export function AssessmentWorkspace() {
   }, []);
 
   const performSubmit = useCallback(
-    async (submittedCode: string, reason: 'manual' | 'auto' | 'retry') => {
+    async (submittedCode: string, _reason: 'manual' | 'auto' | 'retry') => {
       const activeSession = sessionRef.current;
       if (!activeSession || isSubmittedRef.current) return;
 
@@ -138,9 +144,7 @@ export function AssessmentWorkspace() {
       savePendingSubmit(activeSession.sessionId, submittedCode);
       saveDraftCode(activeSession.sessionId, submittedCode);
 
-      if (reason !== 'retry') {
-        await flushEvents(false);
-      }
+      await flushEvents(false);
 
       try {
         const response = await fetch('/api/sessions/submit', {
