@@ -33,7 +33,9 @@ test('enabling camera captures webcam snapshot and displays Mode: webcam in revi
   );
   await page.getByTestId('enable-camera-button').click();
 
-  await expect(page.getByTestId('camera-status')).toHaveText('Camera: active');
+  await expect(page.getByTestId('camera-status')).toHaveText('Camera: active', {
+    timeout: 10_000,
+  });
   await expect(page.getByTestId('monitoring-indicator')).toContainText('camera active');
 
   // Wait for at least one snapshot interval (600ms test override)

@@ -3,9 +3,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
-  classifyCameraError,
+  classifyCameraFailure,
   resolveSnapshotMode,
   resolveStateOnTrackEnded,
+  type CameraFailureDetail,
   type CameraPermissionState,
 } from '@/core/camera';
 import {
@@ -53,6 +54,43 @@ function computeSimpleHash(input: string): string {
   return (hash >>> 0).toString(16).padStart(8, '0');
 }
 
+async function waitForVideoReady(video: HTMLVideoElement): Promise<void> {
+  if (video.readyState < 1) {
+    await new Promise<void>((resolve) => {
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        video.removeEventListener('loadedmetadata', done);
+        window.clearTimeout(timeoutId);
+        resolve();
+      };
+      const timeoutId = window.setTimeout(done, 1000);
+      video.addEventListener('loadedmetadata', done);
+    });
+  }
+  await Promise.race([
+    video.play().catch(() => undefined),
+    new Promise<void>((resolve) => window.setTimeout(resolve, 1000)),
+  ]);
+  if (video.readyState < 2 || video.videoWidth === 0) {
+    await new Promise<void>((resolve) => {
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        video.removeEventListener('loadeddata', done);
+        video.removeEventListener('canplay', done);
+        window.clearTimeout(timeoutId);
+        resolve();
+      };
+      const timeoutId = window.setTimeout(done, 1000);
+      video.addEventListener('loadeddata', done);
+      video.addEventListener('canplay', done);
+    });
+  }
+}
+
 interface AssessmentWorkspaceProps {
   snapshotIntervalMs?: number;
 }
@@ -69,6 +107,7 @@ export function AssessmentWorkspace({
   const [networkRetryBanner, setNetworkRetryBanner] = useState<string | null>(null);
   const [submitNotice, setSubmitNotice] = useState<string | null>(null);
   const [cameraState, setCameraState] = useState<CameraPermissionState>('idle');
+  const [cameraFailure, setCameraFailure] = useState<CameraFailureDetail | null>(null);
   const [lastSavedAt, setLastSavedAt] = useState<number | null>(null);
 
   const queueRef = useRef<NormalizedClientEvent[]>([]);
@@ -77,6 +116,8 @@ export function AssessmentWorkspace({
   const lastTelemetryTsRef = useRef(0);
   const sessionRef = useRef<LoadedSessionState | null>(null);
   const cameraStateRef = useRef<CameraPermissionState>('idle');
+  const cameraFailureRef = useRef<CameraFailureDetail | null>(null);
+  const enableAttemptRef = useRef(0);
   const intentionalStopRef = useRef(false);
   const unmountedRef = useRef(false);
   const codeRef = useRef(code);
@@ -98,6 +139,10 @@ export function AssessmentWorkspace({
   }, [cameraState]);
 
   useEffect(() => {
+    cameraFailureRef.current = cameraFailure;
+  }, [cameraFailure]);
+
+  useEffect(() => {
     codeRef.current = code;
   }, [code]);
 
@@ -116,11 +161,22 @@ export function AssessmentWorkspace({
   }, []);
 
   const handleEnableCamera = useCallback(async () => {
+    const attemptId = ++enableAttemptRef.current;
+    setCameraFailure(null);
+
     if (
       typeof navigator === 'undefined' ||
       !navigator.mediaDevices ||
       typeof navigator.mediaDevices.getUserMedia !== 'function'
     ) {
+      const detail: CameraFailureDetail = {
+        reason: 'UnsupportedError',
+        errorName: 'UnsupportedError',
+        message:
+          'navigator.mediaDevices.getUserMedia is unavailable (unsupported or insecure context)',
+      };
+      console.warn(`[camera] ${detail.errorName}: ${detail.message}`);
+      setCameraFailure(detail);
       setCameraState('unavailable');
       return;
     }
@@ -130,6 +186,7 @@ export function AssessmentWorkspace({
       const stream = await navigator.mediaDevices.getUserMedia({ video: true });
       const currentSession = sessionRef.current;
       if (
+        attemptId !== enableAttemptRef.current ||
         unmountedRef.current ||
         isSubmittedRef.current ||
         !currentSession ||
@@ -148,20 +205,38 @@ export function AssessmentWorkspace({
         track.addEventListener('ended', () => {
           if (intentionalStopRef.current || unmountedRef.current) return;
           stopMediaStream();
+          setCameraFailure({
+            reason: 'NotReadableError',
+            errorName: 'TrackEnded',
+            message: 'Camera video track ended unexpectedly',
+          });
           setCameraState((prev) => resolveStateOnTrackEnded(prev));
         });
       }
 
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
-        await videoRef.current.play().catch(() => undefined);
+        await waitForVideoReady(videoRef.current);
       }
 
+      if (
+        attemptId !== enableAttemptRef.current ||
+        unmountedRef.current ||
+        isSubmittedRef.current ||
+        sessionRef.current?.status !== 'in_progress'
+      ) {
+        stopMediaStream();
+        return;
+      }
+
+      setCameraFailure(null);
       setCameraState('active');
     } catch (err) {
-      classifyCameraError(err);
+      const detail = classifyCameraFailure(err);
+      console.warn(`[camera] ${detail.errorName}: ${detail.message}`);
       stopMediaStream();
-      if (!unmountedRef.current) {
+      if (!unmountedRef.current && attemptId === enableAttemptRef.current) {
+        setCameraFailure(detail);
         setCameraState('unavailable');
       }
     }
@@ -419,17 +494,80 @@ export function AssessmentWorkspace({
     return () => window.removeEventListener('online', handleOnline);
   }, [flushEvents, performSubmit]);
 
-  // Cleanup retry timer and camera tracks on unmount
+  // Cleanup retry timer and camera tracks on unmount (Strict Mode safe)
   useEffect(() => {
     unmountedRef.current = false;
     return () => {
       unmountedRef.current = true;
+      enableAttemptRef.current += 1;
       if (retryTimerRef.current !== null) {
         window.clearTimeout(retryTimerRef.current);
       }
       stopMediaStream();
     };
   }, [stopMediaStream]);
+
+  // Stop camera tracks whenever session is no longer in_progress
+  useEffect(() => {
+    if (session && session.status !== 'in_progress') {
+      enableAttemptRef.current += 1;
+      stopMediaStream();
+    }
+  }, [session, stopMediaStream]);
+
+  // Watch browser camera permission changes where supported
+  useEffect(() => {
+    if (!session || session.status !== 'in_progress') return;
+    if (typeof navigator === 'undefined' || !navigator.permissions?.query) return;
+
+    let cancelled = false;
+    let permissionStatus: PermissionStatus | null = null;
+
+    const applyPermissionState = (permState: PermissionState) => {
+      if (cancelled || unmountedRef.current) return;
+      if (permState === 'denied') {
+        enableAttemptRef.current += 1;
+        stopMediaStream();
+        setCameraFailure({
+          reason: 'NotAllowedError',
+          errorName: 'NotAllowedError',
+          message: 'Camera permission is blocked in browser site settings',
+        });
+        setCameraState('unavailable');
+      } else if (
+        cameraStateRef.current === 'unavailable' &&
+        cameraFailureRef.current?.reason === 'NotAllowedError'
+      ) {
+        setCameraFailure(null);
+        setCameraState('idle');
+      }
+    };
+
+    const handleChange = () => {
+      if (permissionStatus) {
+        applyPermissionState(permissionStatus.state);
+      }
+    };
+
+    try {
+      void navigator.permissions
+        .query({ name: 'camera' as PermissionName })
+        .then((status) => {
+          if (cancelled) return;
+          permissionStatus = status;
+          applyPermissionState(status.state);
+          status.addEventListener('change', handleChange);
+        })
+        .catch(() => undefined);
+    } catch {
+      // Unsupported permission query name (e.g. Safari)
+    }
+
+    return () => {
+      cancelled = true;
+      permissionStatus?.removeEventListener('change', handleChange);
+    };
+  }, [session, stopMediaStream]);
 
   // Autosave draft periodically
   useEffect(() => {
@@ -497,7 +635,9 @@ export function AssessmentWorkspace({
         const hasLiveVideoTrack = Boolean(
           streamRef.current?.getVideoTracks().some((track) => track.readyState === 'live'),
         );
-        const videoReady = Boolean(videoRef.current && videoRef.current.readyState >= 2);
+        const videoReady = Boolean(
+          videoRef.current && videoRef.current.readyState >= 2 && videoRef.current.videoWidth > 0,
+        );
         const mode = resolveSnapshotMode({
           permissionState: cameraStateRef.current,
           hasLiveVideoTrack,
@@ -626,13 +766,16 @@ export function AssessmentWorkspace({
     <div className="page-shell">
       <video
         ref={videoRef}
+        autoPlay
         muted
         playsInline
         style={{
           position: 'fixed',
-          width: '1px',
-          height: '1px',
-          opacity: 0,
+          top: 0,
+          left: 0,
+          width: '2px',
+          height: '2px',
+          opacity: 0.01,
           pointerEvents: 'none',
         }}
         aria-hidden="true"
@@ -671,6 +814,7 @@ export function AssessmentWorkspace({
       {session.status === 'in_progress' && (
         <CameraPermission
           state={cameraState}
+          failure={cameraFailure}
           disabled={isSubmitting || isEditorLocked}
           onEnableClick={() => void handleEnableCamera()}
         />

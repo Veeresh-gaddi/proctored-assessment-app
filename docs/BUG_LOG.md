@@ -52,3 +52,17 @@ Real defects and edge cases reproduced and resolved during development and verif
   1. Updated `src/components/AssessmentWorkspace.tsx` to render `<CountdownTimer>` only when `session.status === 'in_progress'`, and render a static `Completed` badge (`data-testid="completed-badge"`) otherwise.
   2. Updated `src/components/CountdownTimer.tsx` to clear its interval immediately on expiry (`next <= 0`), unmount, or when `active` becomes `false`, and guarded `handleAutoExpire` + `performSubmit` with `isSubmittingRef`, `isSubmitInFlightRef`, and `status === 'in_progress'` checks.
 - **Prevention**: Added Playwright assertions in `tests/e2e/assessment.spec.ts` verifying `countdown-timer` is not visible and `Completed` is displayed both immediately after submission and after reloading the submitted session.
+
+---
+
+## BUG-06: Camera Failure Reason Swallowed and Permission Changes Ignored Without Reload
+
+- **Symptom**: When `getUserMedia({ video: true })` failed (whether due to browser permission denial, missing hardware, another app / OS privacy lock, or unsupported context), the UI always displayed a generic `"Camera: blocked or unavailable (using placeholder snapshots)"` message with zero console warnings, never waited for `<video>` `loadedmetadata` readiness before marking the camera active, and did not track `navigator.permissions.query({ name: 'camera' })` `'change'` events when site permissions changed in browser settings.
+- **Root Cause**:
+  1. `handleEnableCamera` in `src/components/AssessmentWorkspace.tsx` called `classifyCameraError(err)` and discarded its return value, never logged `console.warn`, and collapsed every failure into a single `'unavailable'` string.
+  2. `src/core/camera.ts` did not classify DOMException `'NotSupportedError'` into `'UnsupportedError'` or format per-error status labels.
+  3. `AssessmentWorkspace.tsx` did not subscribe to `navigator.permissions.query({ name: 'camera' })` `'change'` events, did not await `<video>` `loadedmetadata` (`videoWidth > 0`) before switching to `'active'`, and lacked an async attempt guard for React Strict Mode double-mounting.
+- **Fix**:
+  1. Added `classifyCameraFailure()` and detailed `getCameraStatusLabel()` messages in `src/core/camera.ts` for `NotAllowedError`, `NotFoundError`, `NotReadableError`, `NotSupportedError` / insecure context, and any other error name.
+  2. Updated `AssessmentWorkspace.tsx` and `CameraPermission.tsx` so every click of **Enable camera** clears prior failure state and calls `getUserMedia({ video: true })` fresh, logs `console.warn`, awaits `<video>` `loadedmetadata` + `play()` with `enableAttemptRef` Strict Mode gating, requires `readyState >= 2 && videoWidth > 0` for `Mode: webcam`, and watches `navigator.permissions.query({ name: 'camera' })` `'change'` events (wrapped in `try/catch`).
+- **Prevention**: Added `tests/e2e/camera-recovery.spec.ts` (deny -> assert `NotAllowedError` + `console.warn` -> grant permission -> retry **Enable camera** without reload -> assert `Camera: active` & `Mode: webcam`) and expanded `tests/unit/camera.test.ts` and `tests/e2e/assessment.spec.ts`.

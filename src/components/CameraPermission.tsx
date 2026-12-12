@@ -1,9 +1,14 @@
 'use client';
 
-import { getCameraStatusLabel, type CameraPermissionState } from '@/core/camera';
+import {
+  getCameraStatusLabel,
+  type CameraFailureDetail,
+  type CameraPermissionState,
+} from '@/core/camera';
 
 interface CameraPermissionProps {
   state: CameraPermissionState;
+  failure?: CameraFailureDetail | null;
   disabled?: boolean;
   onEnableClick: () => void;
 }
@@ -14,10 +19,11 @@ interface CameraPermissionProps {
  */
 export function CameraPermission({
   state,
+  failure = null,
   disabled = false,
   onEnableClick,
 }: CameraPermissionProps) {
-  const statusLabel = getCameraStatusLabel(state);
+  const statusLabel = getCameraStatusLabel(state, failure);
   const isRequesting = state === 'requesting';
   const isActive = state === 'active';
 

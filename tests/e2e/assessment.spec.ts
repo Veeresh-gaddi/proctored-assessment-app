@@ -120,7 +120,11 @@ test('camera permission denied falls back to canvas placeholder snapshots cleanl
   context,
   baseURL,
 }) => {
+  const warnings: string[] = [];
   const pageErrors: string[] = [];
+  page.on('console', (msg) => {
+    if (msg.type() === 'warning') warnings.push(msg.text());
+  });
   page.on('pageerror', (err) => pageErrors.push(err.message));
 
   const cdp = await context.newCDPSession(page);
@@ -139,8 +143,9 @@ test('camera permission denied falls back to canvas placeholder snapshots cleanl
   await page.getByTestId('enable-camera-button').click();
 
   await expect(page.getByTestId('camera-status')).toHaveText(
-    'Camera: blocked or unavailable (using placeholder snapshots)',
+    'Camera: permission blocked (NotAllowedError) — using placeholder snapshots',
   );
+  await expect.poll(() => warnings.some((w) => w.includes('NotAllowedError'))).toBe(true);
   await expect(page.getByTestId('monitoring-indicator')).toContainText('placeholder');
 
   // Wait for placeholder snapshot (600ms test override)
@@ -191,7 +196,7 @@ test('no camera available (NotFoundError) falls back to canvas placeholder snaps
   await page.getByTestId('enable-camera-button').click();
 
   await expect(page.getByTestId('camera-status')).toHaveText(
-    'Camera: blocked or unavailable (using placeholder snapshots)',
+    'Camera: no camera found (NotFoundError) — using placeholder snapshots',
   );
   await expect(page.getByTestId('monitoring-indicator')).toContainText('placeholder');
 

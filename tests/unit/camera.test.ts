@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   classifyCameraError,
+  classifyCameraFailure,
   getCameraStatusLabel,
   resolveSnapshotIntervalMs,
   resolveSnapshotMode,
@@ -13,12 +14,13 @@ describe('core/camera', () => {
     expect(classifyCameraError({ name: 'NotAllowedError' })).toBe('NotAllowedError');
     expect(classifyCameraError({ name: 'NotFoundError' })).toBe('NotFoundError');
     expect(classifyCameraError({ name: 'NotReadableError' })).toBe('NotReadableError');
+    expect(classifyCameraError({ name: 'NotSupportedError' })).toBe('UnsupportedError');
     expect(classifyCameraError({ name: 'UnsupportedError' })).toBe('UnsupportedError');
     expect(classifyCameraError(null)).toBe('UnknownError');
     expect(classifyCameraError('boom')).toBe('UnknownError');
   });
 
-  it('returns the required status labels for each camera state', () => {
+  it('returns the required status labels for each camera state and failure detail', () => {
     expect(getCameraStatusLabel('idle')).toBe('Camera: not enabled (using placeholder snapshots)');
     expect(getCameraStatusLabel('requesting')).toBe(
       'Camera: not enabled (using placeholder snapshots)',
@@ -27,6 +29,21 @@ describe('core/camera', () => {
     expect(getCameraStatusLabel('unavailable')).toBe(
       'Camera: blocked or unavailable (using placeholder snapshots)',
     );
+    expect(
+      getCameraStatusLabel('unavailable', classifyCameraFailure({ name: 'NotAllowedError' })),
+    ).toBe('Camera: permission blocked (NotAllowedError) — using placeholder snapshots');
+    expect(
+      getCameraStatusLabel('unavailable', classifyCameraFailure({ name: 'NotFoundError' })),
+    ).toBe('Camera: no camera found (NotFoundError) — using placeholder snapshots');
+    expect(
+      getCameraStatusLabel('unavailable', classifyCameraFailure({ name: 'NotReadableError' })),
+    ).toBe('Camera: camera in use by another app (NotReadableError) — using placeholder snapshots');
+    expect(
+      getCameraStatusLabel('unavailable', classifyCameraFailure({ name: 'UnsupportedError' })),
+    ).toBe('Camera: unsupported or insecure context — using placeholder snapshots');
+    expect(
+      getCameraStatusLabel('unavailable', classifyCameraFailure({ name: 'OverconstrainedError' })),
+    ).toBe('Camera: unavailable (OverconstrainedError) — using placeholder snapshots');
   });
 
   it('selects webcam mode only when active with a live track and ready video, else canvas fallback', () => {
