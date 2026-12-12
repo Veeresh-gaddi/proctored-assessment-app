@@ -1,4 +1,4 @@
-import { resolveSnapshotIntervalMs } from '@/core/camera';
+import { resolveSnapshotIntervalMs } from '@/core/config';
 import { AssessmentWorkspace } from '@/components/AssessmentWorkspace';
 
 export const dynamic = 'force-dynamic';

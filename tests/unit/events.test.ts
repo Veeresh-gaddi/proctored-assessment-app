@@ -37,6 +37,20 @@ describe('core/events', () => {
       },
     });
     expect(snapshot.ok).toBe(true);
+
+    const legacyWebcamSnapshot = safeParseEvent({
+      id: 'snap-webcam-1',
+      type: 'snapshot',
+      clientTs: 3100,
+      serverTs: 3105,
+      payload: JSON.stringify({
+        mode: 'webcam',
+        hash: 'cafebabe',
+        width: 160,
+        height: 90,
+      }),
+    });
+    expect(legacyWebcamSnapshot.ok).toBe(true);
   });
 
   it('rejects unknown types, negative length, missing fields, and oversized payloads', () => {

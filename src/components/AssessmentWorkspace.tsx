@@ -3,13 +3,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
-  classifyCameraFailure,
-  resolveSnapshotMode,
-  resolveStateOnTrackEnded,
-  type CameraFailureDetail,
-  type CameraPermissionState,
-} from '@/core/camera';
-import {
   ASSESSMENT_QUESTION,
   AUTOSAVE_INTERVAL_MS,
   EVENT_FLUSH_INTERVAL_MS,
@@ -17,7 +10,6 @@ import {
   SNAPSHOT_INTERVAL_MS,
 } from '@/core/config';
 import type { NormalizedClientEvent, SessionStatus } from '@/core/types';
-import { CameraPermission } from './CameraPermission';
 import { CodeEditor } from './CodeEditor';
 import { CountdownTimer } from './CountdownTimer';
 import {
@@ -54,43 +46,6 @@ function computeSimpleHash(input: string): string {
   return (hash >>> 0).toString(16).padStart(8, '0');
 }
 
-async function waitForVideoReady(video: HTMLVideoElement): Promise<void> {
-  if (video.readyState < 1) {
-    await new Promise<void>((resolve) => {
-      let settled = false;
-      const done = () => {
-        if (settled) return;
-        settled = true;
-        video.removeEventListener('loadedmetadata', done);
-        window.clearTimeout(timeoutId);
-        resolve();
-      };
-      const timeoutId = window.setTimeout(done, 1000);
-      video.addEventListener('loadedmetadata', done);
-    });
-  }
-  await Promise.race([
-    video.play().catch(() => undefined),
-    new Promise<void>((resolve) => window.setTimeout(resolve, 1000)),
-  ]);
-  if (video.readyState < 2 || video.videoWidth === 0) {
-    await new Promise<void>((resolve) => {
-      let settled = false;
-      const done = () => {
-        if (settled) return;
-        settled = true;
-        video.removeEventListener('loadeddata', done);
-        video.removeEventListener('canplay', done);
-        window.clearTimeout(timeoutId);
-        resolve();
-      };
-      const timeoutId = window.setTimeout(done, 1000);
-      video.addEventListener('loadeddata', done);
-      video.addEventListener('canplay', done);
-    });
-  }
-}
-
 interface AssessmentWorkspaceProps {
   snapshotIntervalMs?: number;
 }
@@ -106,8 +61,6 @@ export function AssessmentWorkspace({
   const [isEditorLocked, setIsEditorLocked] = useState(false);
   const [networkRetryBanner, setNetworkRetryBanner] = useState<string | null>(null);
   const [submitNotice, setSubmitNotice] = useState<string | null>(null);
-  const [cameraState, setCameraState] = useState<CameraPermissionState>('idle');
-  const [cameraFailure, setCameraFailure] = useState<CameraFailureDetail | null>(null);
   const [lastSavedAt, setLastSavedAt] = useState<number | null>(null);
 
   const queueRef = useRef<NormalizedClientEvent[]>([]);
@@ -115,19 +68,12 @@ export function AssessmentWorkspace({
   const isBlurredRef = useRef(false);
   const lastTelemetryTsRef = useRef(0);
   const sessionRef = useRef<LoadedSessionState | null>(null);
-  const cameraStateRef = useRef<CameraPermissionState>('idle');
-  const cameraFailureRef = useRef<CameraFailureDetail | null>(null);
-  const enableAttemptRef = useRef(0);
-  const intentionalStopRef = useRef(false);
-  const unmountedRef = useRef(false);
   const codeRef = useRef(code);
   const retryTimerRef = useRef<number | null>(null);
   const retryAttemptRef = useRef(0);
   const isSubmittedRef = useRef(false);
   const isSubmittingRef = useRef(false);
   const isSubmitInFlightRef = useRef(false);
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-  const streamRef = useRef<MediaStream | null>(null);
 
   useEffect(() => {
     sessionRef.current = session;
@@ -135,112 +81,8 @@ export function AssessmentWorkspace({
   }, [session]);
 
   useEffect(() => {
-    cameraStateRef.current = cameraState;
-  }, [cameraState]);
-
-  useEffect(() => {
-    cameraFailureRef.current = cameraFailure;
-  }, [cameraFailure]);
-
-  useEffect(() => {
     codeRef.current = code;
   }, [code]);
-
-  const stopMediaStream = useCallback(() => {
-    intentionalStopRef.current = true;
-    if (streamRef.current) {
-      for (const track of streamRef.current.getTracks()) {
-        track.stop();
-      }
-      streamRef.current = null;
-    }
-    if (videoRef.current) {
-      videoRef.current.srcObject = null;
-    }
-    intentionalStopRef.current = false;
-  }, []);
-
-  const handleEnableCamera = useCallback(async () => {
-    const attemptId = ++enableAttemptRef.current;
-    setCameraFailure(null);
-
-    if (
-      typeof navigator === 'undefined' ||
-      !navigator.mediaDevices ||
-      typeof navigator.mediaDevices.getUserMedia !== 'function'
-    ) {
-      const detail: CameraFailureDetail = {
-        reason: 'UnsupportedError',
-        errorName: 'UnsupportedError',
-        message:
-          'navigator.mediaDevices.getUserMedia is unavailable (unsupported or insecure context)',
-      };
-      console.warn(`[camera] ${detail.errorName}: ${detail.message}`);
-      setCameraFailure(detail);
-      setCameraState('unavailable');
-      return;
-    }
-
-    setCameraState('requesting');
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: true });
-      const currentSession = sessionRef.current;
-      if (
-        attemptId !== enableAttemptRef.current ||
-        unmountedRef.current ||
-        isSubmittedRef.current ||
-        !currentSession ||
-        currentSession.status !== 'in_progress'
-      ) {
-        for (const track of stream.getTracks()) {
-          track.stop();
-        }
-        return;
-      }
-
-      stopMediaStream();
-      streamRef.current = stream;
-
-      for (const track of stream.getVideoTracks()) {
-        track.addEventListener('ended', () => {
-          if (intentionalStopRef.current || unmountedRef.current) return;
-          stopMediaStream();
-          setCameraFailure({
-            reason: 'NotReadableError',
-            errorName: 'TrackEnded',
-            message: 'Camera video track ended unexpectedly',
-          });
-          setCameraState((prev) => resolveStateOnTrackEnded(prev));
-        });
-      }
-
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        await waitForVideoReady(videoRef.current);
-      }
-
-      if (
-        attemptId !== enableAttemptRef.current ||
-        unmountedRef.current ||
-        isSubmittedRef.current ||
-        sessionRef.current?.status !== 'in_progress'
-      ) {
-        stopMediaStream();
-        return;
-      }
-
-      setCameraFailure(null);
-      setCameraState('active');
-    } catch (err) {
-      const detail = classifyCameraFailure(err);
-      console.warn(`[camera] ${detail.errorName}: ${detail.message}`);
-      stopMediaStream();
-      if (!unmountedRef.current && attemptId === enableAttemptRef.current) {
-        setCameraFailure(detail);
-        setCameraState('unavailable');
-      }
-    }
-  }, [stopMediaStream]);
 
   const enqueueEvent = useCallback((event: NormalizedClientEvent) => {
     const activeSession = sessionRef.current;
@@ -333,7 +175,6 @@ export function AssessmentWorkspace({
               ? 'Submitted after grace window (marked late).'
               : 'Assessment submitted successfully.',
           );
-          stopMediaStream();
           setSession((prev) =>
             prev
               ? {
@@ -358,7 +199,6 @@ export function AssessmentWorkspace({
           clearPendingSubmit(activeSession.sessionId);
           setNetworkRetryBanner(null);
           setSubmitNotice('Already submitted — your earlier submission is safely recorded.');
-          stopMediaStream();
           setSession((prev) =>
             prev
               ? {
@@ -393,7 +233,7 @@ export function AssessmentWorkspace({
         void performSubmit(codeRef.current, { isRetry: true });
       }, delayMs);
     },
-    [flushEvents, stopMediaStream],
+    [flushEvents],
   );
 
   // Hydrate session state from server on mount
@@ -494,80 +334,14 @@ export function AssessmentWorkspace({
     return () => window.removeEventListener('online', handleOnline);
   }, [flushEvents, performSubmit]);
 
-  // Cleanup retry timer and camera tracks on unmount (Strict Mode safe)
+  // Cleanup retry timer on unmount
   useEffect(() => {
-    unmountedRef.current = false;
     return () => {
-      unmountedRef.current = true;
-      enableAttemptRef.current += 1;
       if (retryTimerRef.current !== null) {
         window.clearTimeout(retryTimerRef.current);
       }
-      stopMediaStream();
     };
-  }, [stopMediaStream]);
-
-  // Stop camera tracks whenever session is no longer in_progress
-  useEffect(() => {
-    if (session && session.status !== 'in_progress') {
-      enableAttemptRef.current += 1;
-      stopMediaStream();
-    }
-  }, [session, stopMediaStream]);
-
-  // Watch browser camera permission changes where supported
-  useEffect(() => {
-    if (!session || session.status !== 'in_progress') return;
-    if (typeof navigator === 'undefined' || !navigator.permissions?.query) return;
-
-    let cancelled = false;
-    let permissionStatus: PermissionStatus | null = null;
-
-    const applyPermissionState = (permState: PermissionState) => {
-      if (cancelled || unmountedRef.current) return;
-      if (permState === 'denied') {
-        enableAttemptRef.current += 1;
-        stopMediaStream();
-        setCameraFailure({
-          reason: 'NotAllowedError',
-          errorName: 'NotAllowedError',
-          message: 'Camera permission is blocked in browser site settings',
-        });
-        setCameraState('unavailable');
-      } else if (
-        cameraStateRef.current === 'unavailable' &&
-        cameraFailureRef.current?.reason === 'NotAllowedError'
-      ) {
-        setCameraFailure(null);
-        setCameraState('idle');
-      }
-    };
-
-    const handleChange = () => {
-      if (permissionStatus) {
-        applyPermissionState(permissionStatus.state);
-      }
-    };
-
-    try {
-      void navigator.permissions
-        .query({ name: 'camera' as PermissionName })
-        .then((status) => {
-          if (cancelled) return;
-          permissionStatus = status;
-          applyPermissionState(status.state);
-          status.addEventListener('change', handleChange);
-        })
-        .catch(() => undefined);
-    } catch {
-      // Unsupported permission query name (e.g. Safari)
-    }
-
-    return () => {
-      cancelled = true;
-      permissionStatus?.removeEventListener('change', handleChange);
-    };
-  }, [session, stopMediaStream]);
+  }, []);
 
   // Autosave draft periodically
   useEffect(() => {
@@ -579,7 +353,7 @@ export function AssessmentWorkspace({
     return () => window.clearInterval(interval);
   }, [session]);
 
-  // Telemetry: deduplicated visibilitychange + blur/focus, 30s snapshots, 5s queue flush + unload
+  // Telemetry: deduplicated visibilitychange + blur/focus, synthetic canvas snapshots, 5s queue flush + unload
   useEffect(() => {
     if (!session || session.status !== 'in_progress') return;
 
@@ -632,28 +406,12 @@ export function AssessmentWorkspace({
         const ts = Math.max(Date.now(), lastTelemetryTsRef.current + 1);
         lastTelemetryTsRef.current = ts;
 
-        const hasLiveVideoTrack = Boolean(
-          streamRef.current?.getVideoTracks().some((track) => track.readyState === 'live'),
-        );
-        const videoReady = Boolean(
-          videoRef.current && videoRef.current.readyState >= 2 && videoRef.current.videoWidth > 0,
-        );
-        const mode = resolveSnapshotMode({
-          permissionState: cameraStateRef.current,
-          hasLiveVideoTrack,
-          videoReady,
-        });
-
         if (ctx) {
-          if (mode === 'webcam' && videoRef.current) {
-            ctx.drawImage(videoRef.current, 0, 0, canvas.width, canvas.height);
-          } else {
-            ctx.fillStyle = '#0f172a';
-            ctx.fillRect(0, 0, canvas.width, canvas.height);
-            ctx.fillStyle = '#38bdf8';
-            ctx.font = 'bold 11px monospace';
-            ctx.fillText('PROCTORED SESSION', 12, 32);
-          }
+          ctx.fillStyle = '#0f172a';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.fillStyle = '#38bdf8';
+          ctx.font = 'bold 11px monospace';
+          ctx.fillText('PROCTORED SESSION', 12, 32);
           ctx.fillStyle = 'rgba(15, 23, 42, 0.75)';
           ctx.fillRect(0, canvas.height - 22, canvas.width, 22);
           ctx.fillStyle = '#f8fafc';
@@ -668,7 +426,7 @@ export function AssessmentWorkspace({
           clientTs: ts,
           payload: {
             ts,
-            mode,
+            mode: 'canvas',
             width: canvas.width,
             height: canvas.height,
             hash: computeSimpleHash(dataUrl),
@@ -734,9 +492,8 @@ export function AssessmentWorkspace({
       return;
     }
     setIsEditorLocked(true);
-    stopMediaStream();
     void performSubmit(codeRef.current);
-  }, [performSubmit, stopMediaStream]);
+  }, [performSubmit]);
 
   if (loading) {
     return (
@@ -764,23 +521,6 @@ export function AssessmentWorkspace({
 
   return (
     <div className="page-shell">
-      <video
-        ref={videoRef}
-        autoPlay
-        muted
-        playsInline
-        style={{
-          position: 'fixed',
-          top: 0,
-          left: 0,
-          width: '2px',
-          height: '2px',
-          opacity: 0.01,
-          pointerEvents: 'none',
-        }}
-        aria-hidden="true"
-      />
-
       <header className="assessment-header">
         <div className="brand">
           <span>Proctored Technical Assessment</span>
@@ -794,7 +534,7 @@ export function AssessmentWorkspace({
             <>
               <span className="monitoring-pill" data-testid="monitoring-indicator">
                 <span className="pulse-dot" aria-hidden="true" />
-                Monitoring active ({cameraState === 'active' ? 'camera active' : 'placeholder'})
+                Monitoring active
               </span>
               <CountdownTimer
                 deadlineAt={session.deadlineAt}
@@ -810,15 +550,6 @@ export function AssessmentWorkspace({
           )}
         </div>
       </header>
-
-      {session.status === 'in_progress' && (
-        <CameraPermission
-          state={cameraState}
-          failure={cameraFailure}
-          disabled={isSubmitting || isEditorLocked}
-          onEnableClick={() => void handleEnableCamera()}
-        />
-      )}
 
       {networkRetryBanner && (
         <div className="container" style={{ paddingBottom: 0 }}>

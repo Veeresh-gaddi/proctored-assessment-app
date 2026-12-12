@@ -17,9 +17,6 @@ export default defineConfig({
       use: {
         ...devices['Desktop Chrome'],
         channel: 'chromium',
-        launchOptions: {
-          args: ['--use-fake-device-for-media-stream'],
-        },
       },
     },
   ],

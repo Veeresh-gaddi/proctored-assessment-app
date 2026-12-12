@@ -16,13 +16,10 @@ Step-by-step walkthrough of the candidate assessment experience and internal rev
 
 ## 2. Assessment Workspace (`/assessment`)
 
-- **Top header & optional camera bar**: Displays the `Monitoring active` pill (indicating whether the camera or placeholder mode is active), deadline-anchored `mm:ss` countdown (turns red below `01:00`), and a non-blocking **Enable camera** bar (`CameraPermission`) showing one of three status lines:
-  - `Camera: not enabled (using placeholder snapshots)`
-  - `Camera: active`
-  - `Camera: blocked or unavailable (using placeholder snapshots)`
+- **Top header**: Displays the honest `Monitoring active` pill and the deadline-anchored `mm:ss` countdown (turns red below `01:00`). On submission or expiry, the countdown stops and switches to a static `Completed` badge.
 - **Left panel**: Coding prompt (*First Non-Repeating Character*) with examples.
 - **Right panel**: Monospace code editor (`Tab` inserts 2 spaces, `onPaste` captures clipboard length safely), language badge, and local draft autosave indicator.
-- **Snapshots & privacy**: Every 30 seconds, the workspace captures either a downscaled (`160x90`) webcam frame (`mode: "webcam"`) if the camera stream is live, or a synthetic timestamped canvas frame (`mode: "canvas"`) otherwise. Only metadata, a short hash, and a tiny JPEG thumbnail (`<= 12 KB`) are queued into `POST /api/sessions/events` every 5 seconds (and on `pagehide`/`beforeunload`). All camera tracks are stopped on submit, expiry, and unmount.
+- **Snapshots & telemetry**: Every 30 seconds, the workspace captures a synthetic `160x90` canvas frame (`mode: "canvas"`) with a UTC timestamp, short hash, and tiny JPEG thumbnail (`<= 12 KB`), queuing events into `POST /api/sessions/events` every 5 seconds (and on `pagehide`/`beforeunload`).
 
 ![Assessment Workspace](screenshots/02-assessment-workspace.png)
 
