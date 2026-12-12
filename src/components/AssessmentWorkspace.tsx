@@ -135,7 +135,7 @@ export function AssessmentWorkspace() {
   }, []);
 
   const performSubmit = useCallback(
-    async (submittedCode: string, _reason: 'manual' | 'auto' | 'retry') => {
+    async (submittedCode: string) => {
       const activeSession = sessionRef.current;
       if (!activeSession || isSubmittedRef.current) return;
 
@@ -219,7 +219,7 @@ export function AssessmentWorkspace() {
         window.clearTimeout(retryTimerRef.current);
       }
       retryTimerRef.current = window.setTimeout(() => {
-        void performSubmit(codeRef.current, 'retry');
+        void performSubmit(codeRef.current);
       }, delayMs);
     },
     [flushEvents, stopMediaStream],
@@ -292,7 +292,7 @@ export function AssessmentWorkspace() {
           const pendingCode = loadPendingSubmit(data.sessionId);
           if (pendingCode !== null) {
             setCode(pendingCode);
-            void performSubmit(pendingCode, 'retry');
+            void performSubmit(pendingCode);
           }
         }
         setLoading(false);
@@ -314,7 +314,7 @@ export function AssessmentWorkspace() {
       const activeSession = sessionRef.current;
       if (!activeSession || isSubmittedRef.current) return;
       if (loadPendingSubmit(activeSession.sessionId) !== null) {
-        void performSubmit(codeRef.current, 'retry');
+        void performSubmit(codeRef.current);
       } else {
         void flushEvents(false);
       }
@@ -500,7 +500,7 @@ export function AssessmentWorkspace() {
   const handleAutoExpire = useCallback(() => {
     if (isSubmittedRef.current) return;
     setIsEditorLocked(true);
-    void performSubmit(codeRef.current, 'auto');
+    void performSubmit(codeRef.current);
   }, [performSubmit]);
 
   if (loading) {
@@ -633,7 +633,7 @@ export function AssessmentWorkspace() {
                 className="btn btn-primary"
                 data-testid="submit-button"
                 disabled={isSubmitting || isEditorLocked}
-                onClick={() => void performSubmit(code, 'manual')}
+                onClick={() => void performSubmit(code)}
               >
                 {isSubmitting ? (
                   <>
