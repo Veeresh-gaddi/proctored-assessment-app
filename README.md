@@ -155,5 +155,5 @@ All endpoints validate JSON payloads with Zod and return `{ "error": { "code": "
 
 - **Tools used**: Antigravity / Claude & Gemini coding assistants.
 - **What they were used for**: AI tools were used for planning and for generating the first pass of code, tests, and documentation (architecture scaffolding, `src/core` pure logic, repository/API routes, UI components, Vitest/Playwright tests, and markdown deliverables).
-- **Conversation log**: See [docs/AI_CONVERSATION_LOG.md](docs/AI_CONVERSATION_LOG.md) and `<paste Claude chat share link>`.
+- **Conversation log**: See [docs/AI_CONVERSATION_LOG.md](docs/AI_CONVERSATION_LOG.md) and `<https://claude.ai/share/13d2e44a-52dc-46b8-b20c-535f9056899c>`.
 - **Review & Ownership**: The author reviewed, tested, and owns all code, architectural decisions, and test results in this repository.
