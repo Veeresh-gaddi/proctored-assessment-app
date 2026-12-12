@@ -41,3 +41,14 @@ Real defects and edge cases reproduced and resolved during development and verif
 - **Root Cause**: `playwright.config.ts` runs `next dev` so `npm run test:e2e` works without a prior build step, and initial compilation of `/reviewer/sessions/[id]` took slightly over 5 seconds on Windows.
 - **Fix**: Set `{ timeout: 15_000 }` on the first dynamic route transition assertion in `tests/e2e/assessment.spec.ts` and verified production pre-built performance with `npm run build`.
 - **Prevention**: Keep `npm run test:e2e` passing reliably on cold dev starts with explicit 15s route-navigation timeout.
+
+---
+
+## BUG-05: Header Countdown Continued Rendering After Assessment Submission
+
+- **Symptom**: On the `"Assessment Submitted"` confirmation screen (including after reloading a submitted session), the header countdown (`CountdownTimer`) remained visible and continued displaying ticking time instead of stopping when the assessment completed.
+- **Root Cause**: `AssessmentWorkspace.tsx` unconditionally rendered `<CountdownTimer>` in the header regardless of `session.status` (only passing `active={!isSubmitted}`), so the timer box stayed mounted with stale/last remaining time on submitted or expired sessions, and `handleAutoExpire` only checked `isSubmittedRef.current` without checking `status !== 'in_progress'` or an active/in-flight submission guard.
+- **Fix**:
+  1. Updated `src/components/AssessmentWorkspace.tsx` to render `<CountdownTimer>` only when `session.status === 'in_progress'`, and render a static `Completed` badge (`data-testid="completed-badge"`) otherwise.
+  2. Updated `src/components/CountdownTimer.tsx` to clear its interval immediately on expiry (`next <= 0`), unmount, or when `active` becomes `false`, and guarded `handleAutoExpire` + `performSubmit` with `isSubmittingRef`, `isSubmitInFlightRef`, and `status === 'in_progress'` checks.
+- **Prevention**: Added Playwright assertions in `tests/e2e/assessment.spec.ts` verifying `countdown-timer` is not visible and `Completed` is displayed both immediately after submission and after reloading the submitted session.

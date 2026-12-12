@@ -77,10 +77,18 @@ test('candidate completes assessment with telemetry and reviewer inspects submis
 
   await editor.fill(solutionCode);
 
-  // 5. Submit assessment
+  // 5. Submit assessment and verify countdown stops and switches to Completed badge
   const submitButton = page.getByTestId('submit-button');
   await submitButton.click();
   await expect(page.getByTestId('submission-confirmation')).toBeVisible();
+  await expect(page.getByTestId('countdown-timer')).not.toBeVisible();
+  await expect(page.getByTestId('completed-badge')).toHaveText('Completed');
+
+  // Reload submitted session and verify no running timer is shown
+  await page.reload();
+  await expect(page.getByTestId('submission-confirmation')).toBeVisible();
+  await expect(page.getByTestId('countdown-timer')).not.toBeVisible();
+  await expect(page.getByTestId('completed-badge')).toHaveText('Completed');
 
   // 6. Open reviewer dashboard and inspect session detail
   await page.goto('/reviewer');

@@ -67,6 +67,8 @@ export function AssessmentWorkspace() {
   const retryTimerRef = useRef<number | null>(null);
   const retryAttemptRef = useRef(0);
   const isSubmittedRef = useRef(false);
+  const isSubmittingRef = useRef(false);
+  const isSubmitInFlightRef = useRef(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
 
@@ -135,10 +137,13 @@ export function AssessmentWorkspace() {
   }, []);
 
   const performSubmit = useCallback(
-    async (submittedCode: string) => {
+    async (submittedCode: string, options?: { isRetry?: boolean }) => {
       const activeSession = sessionRef.current;
-      if (!activeSession || isSubmittedRef.current) return;
+      if (!activeSession || isSubmittedRef.current || isSubmitInFlightRef.current) return;
+      if (!options?.isRetry && isSubmittingRef.current) return;
 
+      isSubmittingRef.current = true;
+      isSubmitInFlightRef.current = true;
       setIsEditorLocked(true);
       setIsSubmitting(true);
       savePendingSubmit(activeSession.sessionId, submittedCode);
@@ -163,6 +168,12 @@ export function AssessmentWorkspace() {
         };
 
         if (response.ok) {
+          if (retryTimerRef.current !== null) {
+            window.clearTimeout(retryTimerRef.current);
+            retryTimerRef.current = null;
+          }
+          isSubmittedRef.current = true;
+          isSubmittingRef.current = false;
           clearPendingSubmit(activeSession.sessionId);
           setNetworkRetryBanner(null);
           setSubmitNotice(
@@ -186,6 +197,12 @@ export function AssessmentWorkspace() {
         }
 
         if (response.status === 409) {
+          if (retryTimerRef.current !== null) {
+            window.clearTimeout(retryTimerRef.current);
+            retryTimerRef.current = null;
+          }
+          isSubmittedRef.current = true;
+          isSubmittingRef.current = false;
           clearPendingSubmit(activeSession.sessionId);
           setNetworkRetryBanner(null);
           setSubmitNotice('Already submitted — your earlier submission is safely recorded.');
@@ -210,6 +227,8 @@ export function AssessmentWorkspace() {
         setNetworkRetryBanner(
           'Network issue, retrying... Your code is saved locally and will submit automatically when reconnected.',
         );
+      } finally {
+        isSubmitInFlightRef.current = false;
       }
 
       const attempt = retryAttemptRef.current + 1;
@@ -219,7 +238,7 @@ export function AssessmentWorkspace() {
         window.clearTimeout(retryTimerRef.current);
       }
       retryTimerRef.current = window.setTimeout(() => {
-        void performSubmit(codeRef.current);
+        void performSubmit(codeRef.current, { isRetry: true });
       }, delayMs);
     },
     [flushEvents, stopMediaStream],
@@ -292,7 +311,7 @@ export function AssessmentWorkspace() {
           const pendingCode = loadPendingSubmit(data.sessionId);
           if (pendingCode !== null) {
             setCode(pendingCode);
-            void performSubmit(pendingCode);
+            void performSubmit(pendingCode, { isRetry: true });
           }
         }
         setLoading(false);
@@ -314,7 +333,7 @@ export function AssessmentWorkspace() {
       const activeSession = sessionRef.current;
       if (!activeSession || isSubmittedRef.current) return;
       if (loadPendingSubmit(activeSession.sessionId) !== null) {
-        void performSubmit(codeRef.current);
+        void performSubmit(codeRef.current, { isRetry: true });
       } else {
         void flushEvents(false);
       }
@@ -498,7 +517,16 @@ export function AssessmentWorkspace() {
   );
 
   const handleAutoExpire = useCallback(() => {
-    if (isSubmittedRef.current) return;
+    const activeSession = sessionRef.current;
+    if (
+      !activeSession ||
+      activeSession.status !== 'in_progress' ||
+      isSubmittedRef.current ||
+      isSubmittingRef.current ||
+      isSubmitInFlightRef.current
+    ) {
+      return;
+    }
     setIsEditorLocked(true);
     void performSubmit(codeRef.current);
   }, [performSubmit]);
@@ -540,18 +568,24 @@ export function AssessmentWorkspace() {
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-          {!isSubmitted && (
-            <span className="monitoring-pill" data-testid="monitoring-indicator">
-              <span className="pulse-dot" aria-hidden="true" />
-              Monitoring active ({cameraMode === 'webcam' ? 'webcam' : 'canvas'})
+          {session.status === 'in_progress' ? (
+            <>
+              <span className="monitoring-pill" data-testid="monitoring-indicator">
+                <span className="pulse-dot" aria-hidden="true" />
+                Monitoring active ({cameraMode === 'webcam' ? 'webcam' : 'canvas'})
+              </span>
+              <CountdownTimer
+                deadlineAt={session.deadlineAt}
+                serverOffsetMs={session.serverOffsetMs}
+                active={session.status === 'in_progress'}
+                onExpire={handleAutoExpire}
+              />
+            </>
+          ) : (
+            <span className="badge badge-submitted" data-testid="completed-badge">
+              Completed
             </span>
           )}
-          <CountdownTimer
-            deadlineAt={session.deadlineAt}
-            serverOffsetMs={session.serverOffsetMs}
-            active={!isSubmitted}
-            onExpire={handleAutoExpire}
-          />
         </div>
       </header>
 

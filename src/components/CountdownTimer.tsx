@@ -37,23 +37,35 @@ export function CountdownTimer({
   useEffect(() => {
     if (!active) return;
     expiredCalledRef.current = false;
+    let cancelled = false;
+    let intervalId: number | null = null;
 
     const update = () => {
+      if (cancelled) return;
       const next = remainingMs(deadlineAt, Date.now() + serverOffsetMs);
       setMsLeft(next);
       if (next <= 0 && !expiredCalledRef.current) {
         expiredCalledRef.current = true;
+        if (intervalId !== null) {
+          window.clearInterval(intervalId);
+          intervalId = null;
+        }
         onExpire();
       }
     };
 
     update();
-    const interval = window.setInterval(update, 250);
+    if (!expiredCalledRef.current) {
+      intervalId = window.setInterval(update, 250);
+    }
     const onVisibility = () => update();
     document.addEventListener('visibilitychange', onVisibility);
 
     return () => {
-      window.clearInterval(interval);
+      cancelled = true;
+      if (intervalId !== null) {
+        window.clearInterval(intervalId);
+      }
       document.removeEventListener('visibilitychange', onVisibility);
     };
   }, [deadlineAt, serverOffsetMs, active, onExpire]);
