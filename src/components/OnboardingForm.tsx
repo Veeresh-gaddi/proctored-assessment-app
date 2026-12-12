@@ -169,11 +169,13 @@ export function OnboardingForm() {
           <label className="form-label" htmlFor="candidate-name">
             Full Name
           </label>
+          {/* Browser extensions (e.g. autofill) may inject fdprocessedid before hydration */}
           <input
             id="candidate-name"
             name="name"
             type="text"
             autoComplete="name"
+            suppressHydrationWarning
             className={`input ${touched.name && errors.nameError ? 'input-error' : ''}`}
             placeholder="Ada Lovelace"
             value={name}
@@ -197,6 +199,7 @@ export function OnboardingForm() {
             name="email"
             type="email"
             autoComplete="email"
+            suppressHydrationWarning
             className={`input ${touched.email && errors.emailError ? 'input-error' : ''}`}
             placeholder="ada@example.com"
             value={email}
