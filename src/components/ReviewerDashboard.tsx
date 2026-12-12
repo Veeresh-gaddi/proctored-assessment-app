@@ -127,16 +127,23 @@ export function ReviewerDashboard() {
               <label className="form-label" htmlFor="reviewer-key-input">
                 Reviewer Key
               </label>
+              {/* Suppresses hydration warnings caused by browser extensions that inject attributes (for example fdprocessedid) into form controls. */}
               <input
                 id="reviewer-key-input"
                 type="password"
+                suppressHydrationWarning
                 className="input"
                 placeholder="Enter reviewer key"
                 value={keyInput}
                 onChange={(e) => setKeyInput(e.target.value)}
               />
             </div>
-            <button type="submit" className="btn btn-primary btn-full" disabled={loading}>
+            <button
+              type="submit"
+              suppressHydrationWarning
+              className="btn btn-primary btn-full"
+              disabled={loading}
+            >
               {loading ? 'Verifying...' : 'Unlock Reviewer Dashboard'}
             </button>
           </form>

@@ -169,7 +169,7 @@ export function OnboardingForm() {
           <label className="form-label" htmlFor="candidate-name">
             Full Name
           </label>
-          {/* Browser extensions (e.g. autofill) may inject fdprocessedid before hydration */}
+          {/* Suppresses hydration warnings caused by browser extensions that inject attributes (for example fdprocessedid) into form controls. */}
           <input
             id="candidate-name"
             name="name"
@@ -220,6 +220,7 @@ export function OnboardingForm() {
               id="candidate-consent"
               name="consent"
               type="checkbox"
+              suppressHydrationWarning
               checked={consent}
               onChange={(e) => {
                 setConsent(e.target.checked);
@@ -237,6 +238,7 @@ export function OnboardingForm() {
 
         <button
           type="submit"
+          suppressHydrationWarning
           className="btn btn-primary btn-full"
           disabled={!errors.isValid || submitting}
         >
